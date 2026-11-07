@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Work log** panel on the last wizard page: every generation step is listed with its start time and duration, PDF export messages are grouped under it (inventory and parameters as collapsible groups), warnings are flagged and the total time is shown. **Copy log** puts the whole log on the clipboard. Translated in the five interface languages.
+
+---
+
 ## [3.2.0] - 2026-10-10
 
 ### Fixed

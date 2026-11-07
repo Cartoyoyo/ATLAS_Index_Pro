@@ -21,6 +21,7 @@ from .index_generator import IndexGenerator
 from .atlas_creator import AtlasCreator
 from .rectangle_tool import RectangleMapTool
 from .lasso_tool import LassoMapTool
+from .work_log import WorkLogPanel
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -384,6 +385,39 @@ TR = {
     'btn_prev': {
         'fr': "◂  Précédent",  'en': "◂  Previous",
         'es': "◂  Anterior",   'pt': "◂  Anterior",  'de': "◂  Zurück"},
+    'grp_worklog': {
+        'fr': "Journal de travail",  'en': "Work log",
+        'es': "Registro de trabajo", 'pt': "Registro de trabalho",
+        'de': "Arbeitsprotokoll"},
+    'wl_col_time': {
+        'fr': "Heure",  'en': "Time",  'es': "Hora",  'pt': "Hora",  'de': "Uhrzeit"},
+    'wl_col_op': {
+        'fr': "Opération",  'en': "Operation",  'es': "Operación",
+        'pt': "Operação",   'de': "Vorgang"},
+    'wl_col_dur': {
+        'fr': "Durée",  'en': "Duration",  'es': "Duración",
+        'pt': "Duração",  'de': "Dauer"},
+    'wl_copy': {
+        'fr': "Copier le journal",  'en': "Copy log",
+        'es': "Copiar registro",    'pt': "Copiar registro",
+        'de': "Protokoll kopieren"},
+    'wl_empty': {
+        'fr': "Les opérations s'afficheront ici, chronométrées, pendant la génération.",
+        'en': "Operations will be listed here, with timings, during generation.",
+        'es': "Las operaciones se mostrarán aquí, cronometradas, durante la generación.",
+        'pt': "As operações serão listadas aqui, cronometradas, durante a geração.",
+        'de': "Die Vorgänge werden hier während der Erstellung mit Zeitmessung angezeigt."},
+    'wl_total': {
+        'fr': "En cours… {t}",  'en': "Running… {t}",  'es': "En curso… {t}",
+        'pt': "Em andamento… {t}",  'de': "Läuft… {t}"},
+    'wl_total_done': {
+        'fr': "Durée totale : {t}",  'en': "Total time: {t}",
+        'es': "Duración total: {t}", 'pt': "Duração total: {t}",
+        'de': "Gesamtdauer: {t}"},
+    'wl_warnings': {
+        'fr': "{n} avertissement(s)",  'en': "{n} warning(s)",
+        'es': "{n} aviso(s)",          'pt': "{n} aviso(s)",
+        'de': "{n} Warnung(en)"},
     'step_label': {
         'fr': "Étape {cur} / {total}",  'en': "Step {cur} / {total}",
         'es': "Paso {cur} / {total}",   'pt': "Passo {cur} / {total}",
@@ -566,13 +600,24 @@ class AtlasDialog(QDialog):
         fh.setFormatter(logging.Formatter('%(asctime)s  %(message)s', datefmt='%H:%M:%S'))
         self._logger.addHandler(fh)
 
-    def _log(self, msg, filepath=None):
-        """Log un message + met à jour le label status avec le fichier en cours."""
+    def _log(self, msg, filepath=None, step=False):
+        """Log un message + met à jour le label status avec le fichier en cours.
+
+        step=True ouvre une nouvelle étape chronométrée dans le journal de travail.
+        """
         if filepath:
             full = f"{msg}  →  {filepath}"
         else:
             full = msg
         self._logger.info(full)
+        if step:
+            self.work_log.start_step(msg, filepath)
+        elif msg == self.tr('st_done'):
+            self.work_log.finish('ok', msg)
+        elif msg == self.tr('st_cancelled'):
+            self.work_log.finish('cancelled', msg)
+        else:
+            self.work_log.log(msg)
         # Afficher dans le status label : action + fichier
         if filepath:
             fname = os.path.basename(filepath)
@@ -853,7 +898,12 @@ class AtlasDialog(QDialog):
         self.grp_output.setVisible(False)
         p3.addWidget(self.grp_output)
 
-        p3.addStretch()
+        # --- Journal de travail : opérations chronométrées (sert aussi de log) ---
+        self.grp_worklog = QGroupBox()
+        wl_lay = QVBoxLayout(self.grp_worklog)
+        self.work_log = WorkLogPanel(self.tr)
+        wl_lay.addWidget(self.work_log)
+        p3.addWidget(self.grp_worklog, 1)
         self.stack.addWidget(page3)
 
         # Initialiser après construction complète des 3 pages
@@ -1049,6 +1099,8 @@ class AtlasDialog(QDialog):
         self.radio_ban.setText(self.tr('radio_ban'))
         self.radio_osm.setText(self.tr('radio_osm'))
         self.grp_output.setTitle(self.tr('grp_output'))
+        self.grp_worklog.setTitle(self.tr('grp_worklog'))
+        self.work_log.retranslate()
         self.txt_dir.setPlaceholderText(self.tr('placeholder'))
         self.btn_browse.setText(self.tr('btn_browse'))
         self.btn_adv.setText(self.tr('btn_adv'))
@@ -1423,6 +1475,8 @@ class AtlasDialog(QDialog):
 
     def _generation_cleanup(self):
         """Restaure l'UI après génération (succès, erreur ou annulation)."""
+        if self.work_log.is_running():
+            self.work_log.finish('cancelled' if self._cancelled else 'error')
         self.btn_gen.setEnabled(True)
         self.btn_cancel.setVisible(False)
         self._pulse_timer.stop()
@@ -1548,6 +1602,7 @@ class AtlasDialog(QDialog):
         }
         self._cancelled = False
         self._step = 0
+        self.work_log.start()
 
         # UI : mode exécution
         self.progress.setVisible(True)
@@ -1574,7 +1629,7 @@ class AtlasDialog(QDialog):
                     os.path.join(ctx['out_dir'], 'grille_feuillets.geojson')
                     if ctx['out_dir'] else 'grille_feuillets.geojson'
                 )
-                self._log(self.tr('st_grid'), grid_path)
+                self._log(self.tr('st_grid'), grid_path, step=True)
                 self._set_progress(2, pulse_range=20)
 
                 gen = GridGenerator(
@@ -1600,7 +1655,7 @@ class AtlasDialog(QDialog):
             # ── Étape 1 : Géocodage (si index demandé) ──
             elif self._step == 1:
                 if ctx['with_index']:
-                    self._log(self.tr('st_streets'))
+                    self._log(self.tr('st_streets'), step=True)
                     self._set_progress(28, pulse_range=25)
 
                     source = 'ban' if ctx['use_ban'] else ('osm' if ctx['use_osm'] else 'field')
@@ -1622,7 +1677,7 @@ class AtlasDialog(QDialog):
             elif self._step == 2:
                 if ctx['with_index']:
                     index_path = os.path.join(ctx['out_dir'], 'index_objets.html')
-                    self._log(self.tr('st_index'), index_path)
+                    self._log(self.tr('st_index'), index_path, step=True)
                     self._set_progress(57, pulse_range=6)
 
                     col_title = ctx['field_name'] if ctx['field_name'] else None
@@ -1669,7 +1724,7 @@ class AtlasDialog(QDialog):
 
             # ── Étape 3 : Mise en page + Atlas ──
             elif self._step == 3:
-                self._log(self.tr('st_layout'))
+                self._log(self.tr('st_layout'), step=True)
                 self._set_progress(66, pulse_range=3)
 
                 project = QgsProject.instance()
@@ -1695,7 +1750,7 @@ class AtlasDialog(QDialog):
             elif self._step == 4:
                 if ctx['with_pdf']:
                     pdf_out = os.path.join(ctx['out_dir'], 'atlas_complet.pdf')
-                    self._log(self.tr('st_pdf'), pdf_out)
+                    self._log(self.tr('st_pdf'), pdf_out, step=True)
                     self._set_progress(71, pulse_range=0)
 
                     from .pdf_exporter import PdfExporter, ExportCancelled
@@ -1756,6 +1811,7 @@ class AtlasDialog(QDialog):
         except Exception as e:
             import traceback
             traceback.print_exc()
+            self.work_log.finish('error', str(e))
             self._generation_cleanup()
             QMessageBox.critical(self, self.tr('title_error'), str(e))
 
